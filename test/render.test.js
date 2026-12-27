@@ -380,6 +380,65 @@ test('dispatching a ZenTao business requirement preserves its type in the API re
   assert.deepEqual(request.body.story, story)
 })
 
+test('the panel toolbar sorts the visible list and switches direction', async () => {
+  let captured
+  globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }
+  await import('../lib/client.js')
+  const stories = [
+    { uid: 'zentao:task-1', id: 'task-1', remoteId: '1', shortId: '#1', kind: 'task', source: 'zentao', name: 'A 第一条', vStatus: '未开始', completed: false, priority: '3', priorityLabel: 'P3', due: '2026-12-20', created: '2026-12-01 10:00:00', modified: '2026-12-10 10:00:00', owner: '张三', iterationName: '迭代A' },
+    { uid: 'zentao:task-2', id: 'task-2', remoteId: '2', shortId: '#2', kind: 'task', source: 'zentao', name: 'B 第二条', vStatus: '研发中', completed: false, priority: '2', priorityLabel: 'P2', due: '2026-12-25', created: '2026-12-02 10:00:00', modified: '2026-12-12 10:00:00', owner: '李四', iterationName: '迭代A' },
+    { uid: 'zentao:task-3', id: 'task-3', remoteId: '3', shortId: '#3', kind: 'task', source: 'zentao', name: 'C 第三条', vStatus: '测试中', completed: false, priority: '1', priorityLabel: 'P1', due: '2026-12-30', created: '2026-12-03 10:00:00', modified: '2026-12-11 10:00:00', owner: '王五', iterationName: '迭代A' },
+  ]
+  const values = [null, { stories, scope: 'project', channel: 'v2', iterations: ['迭代A'], statusOptions: ['未开始', '研发中', '测试中'] }, false]
+  let cursor = 0
+  const React = fakeReact()
+  React.useState = (initial) => {
+    const index = cursor++
+    if (!(index in values)) values[index] = typeof initial === 'function' ? initial() : initial
+    return [values[index], (next) => { values[index] = typeof next === 'function' ? next(values[index]) : next }]
+  }
+  let Panel
+  const bundle = captured ?? globalThis.__taskHubBundle
+  bundle.factory(() => React).apply({
+    effect: (fn) => fn(),
+    locale: { register: () => {}, bind: () => (key) => key },
+    slots: { inject: (_, fn) => fn(), register: (spec, component) => { if (spec.name === 'main') Panel = component } },
+  })
+  const nodes = () => {
+    cursor = 0
+    return expand(Panel({ t: (key) => key }))
+  }
+  const markup = () => {
+    cursor = 0
+    return render(Panel({ t: (key) => key }))
+  }
+  const sortSelect = () => nodes().find((node) => node.type === 'select' && node.props?.['aria-label'] === 'sortBy')
+  const directionButton = () => nodes().find((node) => node.type === 'button' && node.props?.['aria-label'] === 'sortDirection')
+  assert.ok(sortSelect())
+  assert.ok(directionButton())
+  assert.deepEqual(sortSelect().props.children.map((option) => option.props.value), [
+    'modified', 'created', 'due', 'priority', 'status', 'id', 'name', 'owner',
+  ])
+  // Work in list view so each row's title is rendered in display order.
+  nodes().find((node) => node.type === 'button' && node.props?.children === 'listView').props.onClick()
+  const order = () => {
+    const text = markup()
+    return ['A 第一条', 'B 第二条', 'C 第三条'].sort((left, right) => text.indexOf(left) - text.indexOf(right))
+  }
+  // Default: newest modification first.
+  assert.deepEqual(order(), ['B 第二条', 'C 第三条', 'A 第一条'])
+  // Choosing a field also chooses its natural direction (due date: earliest first).
+  sortSelect().props.onChange({ target: { value: 'due' } })
+  assert.deepEqual(order(), ['A 第一条', 'B 第二条', 'C 第三条'])
+  assert.match(markup(), /↑ sortAsc/)
+  directionButton().props.onClick()
+  assert.deepEqual(order(), ['C 第三条', 'B 第二条', 'A 第一条'])
+  assert.match(markup(), /↓ sortDesc/)
+  // Priority ascending puts P1 before P2 and P3.
+  sortSelect().props.onChange({ target: { value: 'priority' } })
+  assert.deepEqual(order(), ['C 第三条', 'B 第二条', 'A 第一条'])
+})
+
 test('the ZenTao picker supports multiple checkboxes and keeps scope IDs separate', async () => {
   let captured
   globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }
@@ -550,6 +609,39 @@ test('the board groups source status labels and searches parent IDs and applicat
   assert.equal(groupByStatus([{ id: 'e', vStatus: '某未知状态' }], '未知', ['未开始', '进行中']).length, 1)
   assert.deepEqual(filterStories(stories, '#100427 导出', 'tapd:12', '客户端'), [stories[0]])
   assert.deepEqual(filterStories(stories, '', 'zentao:12', ''), [stories[1]])
+})
+
+test('list sorting orders by field with missing values last and stable ties', () => {
+  const { sortStories, SORT_FIELDS } = globalThis.__taskHubBundle.factory(() => fakeReact()).__test
+  assert.deepEqual(SORT_FIELDS.map((field) => field.key), [
+    'modified', 'created', 'due', 'priority', 'status', 'id', 'name', 'owner',
+  ])
+  const stories = [
+    { id: 'task-10', remoteId: '10', shortId: '#10', name: 'Bravo', owner: 'Bob', priorityLabel: 'P2', due: '2026-12-25', created: '2026-12-02 08:00:00', modified: '2026-12-21 09:00:00', vStatus: '研发中' },
+    { id: 'task-2', remoteId: '2', shortId: '#2', name: 'Alpha', owner: 'Ada', priorityLabel: 'P1', due: '', created: '2026-12-01 08:00:00', modified: '2026-12-21 09:00:00', vStatus: '未开始' },
+    { id: 'task-31', remoteId: '31', shortId: '#31', name: 'Charlie', owner: '', priorityLabel: '', due: '2026-12-20', created: '2026-12-03 08:00:00', modified: '2026-12-19 09:00:00', vStatus: '测试中' },
+    { id: 'task-9', remoteId: '9', shortId: '#9', name: 'Delta', owner: 'Cy', priorityLabel: 'P1', due: '2026-12-20', created: '', modified: '', vStatus: '' },
+  ]
+  const ids = (list) => list.map((story) => story.id)
+  // Default recency: newest first; equal timestamps keep API order; no value last.
+  assert.deepEqual(ids(sortStories(stories, { key: 'modified', dir: 'desc' })), ['task-10', 'task-2', 'task-31', 'task-9'])
+  assert.deepEqual(ids(sortStories(stories, { key: 'modified', dir: 'asc' })), ['task-31', 'task-10', 'task-2', 'task-9'])
+  // Empty dates stay last in both directions.
+  assert.deepEqual(ids(sortStories(stories, { key: 'due', dir: 'asc' })), ['task-31', 'task-9', 'task-10', 'task-2'])
+  assert.deepEqual(ids(sortStories(stories, { key: 'due', dir: 'desc' })), ['task-10', 'task-31', 'task-9', 'task-2'])
+  assert.deepEqual(ids(sortStories(stories, { key: 'created', dir: 'desc' })), ['task-31', 'task-10', 'task-2', 'task-9'])
+  // Priority ranks P1 first; missing priority trails; numeric IDs are not lexicographic.
+  assert.deepEqual(ids(sortStories(stories, { key: 'priority', dir: 'asc' })), ['task-2', 'task-9', 'task-10', 'task-31'])
+  assert.deepEqual(ids(sortStories(stories, { key: 'priority', dir: 'desc' })), ['task-10', 'task-2', 'task-9', 'task-31'])
+  assert.deepEqual(ids(sortStories(stories, { key: 'id', dir: 'asc' })), ['task-2', 'task-9', 'task-10', 'task-31'])
+  // Status follows the host-provided workflow order, not the alphabet.
+  assert.deepEqual(ids(sortStories(stories, { key: 'status', dir: 'asc' }, { statusOrder: ['未开始', '研发中', '测试中'] })), ['task-2', 'task-10', 'task-31', 'task-9'])
+  assert.deepEqual(ids(sortStories(stories, { key: 'status', dir: 'desc' }, { statusOrder: ['未开始', '研发中', '测试中'] })), ['task-31', 'task-10', 'task-2', 'task-9'])
+  assert.deepEqual(ids(sortStories(stories, { key: 'name', dir: 'asc' })), ['task-2', 'task-10', 'task-31', 'task-9'])
+  assert.deepEqual(ids(sortStories(stories, { key: 'name', dir: 'desc' })), ['task-9', 'task-31', 'task-10', 'task-2'])
+  assert.deepEqual(ids(sortStories(stories, { key: 'owner', dir: 'asc' })), ['task-2', 'task-10', 'task-9', 'task-31'])
+  // An unknown field or direction falls back to the default recency order.
+  assert.deepEqual(ids(sortStories(stories, { key: 'unknown', dir: 'sideways' })), ['task-10', 'task-2', 'task-31', 'task-9'])
 })
 
 test('continuing a linked conversation hides checkout fields and keeps historical conversations selectable', () => {

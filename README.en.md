@@ -80,7 +80,7 @@ Open 「设置」 in the panel:
 
 ## Dispatch
 
-1. The panel lists items where 处理人 = me, newest first, filtered by 未完成 / 已完成 / 全部, switchable between board / list (plus the matrix for bugs), filtered by container, and searchable by id, parent id or title.
+1. The panel lists items where 处理人 = me, newest modification first by default. The toolbar sorts by last modified, created time, due date, priority, status, ID, title or owner and toggles ascending / descending; missing values always stay last, and the order applies inside every board column, iteration group in list view and bug-matrix cell. Filter by 未完成 / 已完成 / 全部, switch between board / list (plus the matrix for bugs), filter by container, and search by id, parent id or title.
 2. Pick one, then continue the original conversation or open a new one. A first dispatch asks for the workspace, the **branch name** (validated with `git check-ref-format`), worktree and base branch.
 3. The plugin creates or reuses a worktree (new ones live under `<repo>/.agents/worktrees/<branch>`; legacy `.dsh-worktrees` checkouts are still reused), creates the session in the selected workspace and moves its working directory into the worktree through DSH's `workingDirectory` service (so no per-task workspace is created), writes the title, source link, full body, references and environment into the session's **composer draft** (downloading images and attachments from the body), renames the session to `<branch> · <title>`, and jumps there. **Nothing is sent for you.**
 4. If the item is a task still 未开始, the write-back dialog follows immediately so the plan can mark it 进行中 and record which dispatch started it.
