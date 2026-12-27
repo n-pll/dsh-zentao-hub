@@ -263,7 +263,7 @@ test('the bug scope goes through /products/{id}/bugs and keeps severity', async 
   assert.equal(tasks.scope, 'bug')
   assert.equal(tasks.stories[0].kind, 'bug')
   assert.equal(tasks.stories[0].severity, 'P1')
-  assert.equal(tasks.stories[0].url, 'https://zentao.example.test/bug-view-9.html')
+  assert.equal(tasks.stories[0].url, 'https://zentao.example.test/index.php?m=bug&f=view&bugID=9')
 })
 
 test('a missing password is reported as a setup error, not a crash', async () => {

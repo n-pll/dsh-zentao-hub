@@ -136,6 +136,7 @@ npm test     # 117 项：纯函数、v1/v2/cli 三条读通道、回写计划与
 
 ### 0.4.1
 
+- **「在禅道打开」与草稿链接改走真实详情路由**：禅道 22.7 不保证重写旧的 `task-view-69.html` 等静态路径（会落到首页）。任务 / 需求 / Bug 链接统一生成为 `/index.php?m=task&f=view&taskID=…`、`m=story&f=view&id=…`、`m=requirement|epic&f=view&id=…&storyType=…`、`m=bug&f=view&bugID=…`，点开就是对应业务详情页。
 - **修复「点了完成却没反应」**：禅道 REST v2 的业务失败仍返回 HTTP 200，只是响应体写成 `{"status":"fail","message":…}`。此前只看 `response.ok`，于是把拒绝当成成功——弹窗关闭、提示「已回写」，看板却还是原样。现在 `status` / `result` 为 `fail` 或 `failed` 一律抛 `zentao/api-failed`，弹窗保留并显示禅道原文（例如「总计消耗为0时不能完成任务，请填写本次消耗工时」）。
 - **字段级报错展开**：`message` 是 `{ currentConsumed: [ … ] }` 这种按字段嵌套的结构时，展开成一行可读文本，而不是 `[object Object]`。
 - **登录被拒不再误判**：框架的拒绝写作 `{"status":"failed","reason":…}`，现在同样识别，并归为 `zentao/auth-failed` 且带上服务端原因；不再误报「禅道没有返回登录 Token」，`auto` 通道也不会把它当成旧版而回落到 v1。

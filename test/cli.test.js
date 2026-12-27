@@ -140,7 +140,7 @@ test('the CLI channel lists 地盘 work items and normalizes them', async () => 
   assert.equal(result.items[0].iterationName, '迭代 11')
   assert.equal(result.items[0].priorityLabel, 'P1')
   // No URL configured: the site comes from `auth status`, so links still work.
-  assert.equal(result.items[0].url, `${BASE}/task-view-31.html`)
+  assert.equal(result.items[0].url, `${BASE}/index.php?m=task&f=view&taskID=31`)
   assert.ok(
     runner.calls.some((call) => call[0] === 'auth' && call[1] === 'status'),
     'the site is resolved from auth status when no URL is configured',

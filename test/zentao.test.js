@@ -79,7 +79,7 @@ test('v1 lists product stories and filters the assignee locally', async () => {
   assert.equal(story.completed, false)
   assert.equal(story.priorityLabel, 'P2')
   assert.equal(story.iterationName, '产品 A')
-  assert.equal(story.url, `${BASE}/story-view-1.html`)
+  assert.equal(story.url, `${BASE}/index.php?m=story&f=view&id=1`)
 })
 
 test('v1 reads project tasks through each execution', async () => {
@@ -104,7 +104,7 @@ test('v1 reads project tasks through each execution', async () => {
   assert.equal(task.kind, 'task')
   assert.equal(task.id, 'task-31')
   assert.equal(task.iterationName, '迭代 11')
-  assert.equal(task.url, `${BASE}/task-view-31.html`)
+  assert.equal(task.url, `${BASE}/index.php?m=task&f=view&taskID=31`)
   assert.equal(task.due, '2026-11-20')
 })
 
@@ -142,6 +142,9 @@ test('v2 signs in at /users/login and reads each requirement collection', async 
   assert.ok(paths.every((path) => !path.startsWith('/api.php/v1')))
   assert.deepEqual(result.items.map((item) => item.id).sort(), ['story-1', 'story-2', 'story-3'])
   assert.equal(result.items.find((item) => item.id === 'story-3').requirementType, 'epic')
+  assert.equal(result.items.find((item) => item.id === 'story-1').url, `${BASE}/index.php?m=story&f=view&id=1`)
+  assert.equal(result.items.find((item) => item.id === 'story-2').url, `${BASE}/index.php?m=requirement&f=view&id=2&version=0&param=0&storyType=requirement`)
+  assert.equal(result.items.find((item) => item.id === 'story-3').url, `${BASE}/index.php?m=epic&f=view&id=3&version=0&param=0&storyType=epic`)
 })
 
 test('v2 reads project tasks with status=all so completed work is not lost', async () => {
@@ -189,7 +192,7 @@ test('bug scope lists product bugs with severity, resolution and a bug url', asy
   assert.equal(bug.completed, false)
   assert.equal(bug.resolved, true)
   assert.equal(bug.vStatus, '已解决')
-  assert.equal(bug.url, `${BASE}/bug-view-5.html`)
+  assert.equal(bug.url, `${BASE}/index.php?m=bug&f=view&bugID=5`)
 })
 
 test('auto probes v2 once and remembers the answer per site', async () => {

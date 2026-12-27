@@ -116,6 +116,7 @@ Releases use npm Trusted Publishing: add a GitHub Actions trusted publisher on n
 
 ### 0.4.1
 
+- **Open-in-ZenTao and draft links use the real detail routes**: ZenTao 22.7 does not guarantee rewriting old static paths such as `task-view-69.html` (they can land on the home page). Task / requirement / bug links now use `/index.php?m=task&f=view&taskID=…`, `m=story&f=view&id=…`, `m=requirement|epic&f=view&id=…&storyType=…`, and `m=bug&f=view&bugID=…`, opening the actual work-item detail page.
 - **Fixed: 「完成」 appeared to do nothing**. ZenTao's REST v2 answers a business failure with HTTP 200 and a body of `{"status":"fail","message":…}`. The client only checked `response.ok`, so a refusal was treated as success: the dialog closed, the toast said it had been written back, and the board did not change. `status` / `result` of `fail` or `failed` now raises `zentao/api-failed`, and the dialog stays open with ZenTao's own wording (e.g. 「总计消耗为0时不能完成任务，请填写本次消耗工时」).
 - **Field-level errors are flattened**: when `message` is nested per field (`{ currentConsumed: [ … ] }`) the text is joined into one readable line instead of `[object Object]`.
 - **A rejected login is no longer misread**: the framework refuses with `{"status":"failed","reason":…}`, which is now recognised as `zentao/auth-failed` carrying the server's reason — no more 「禅道没有返回登录 Token」, and `auto` no longer mistakes it for an older build and falls back to v1.
