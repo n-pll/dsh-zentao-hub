@@ -42,10 +42,10 @@ DSH 的禅道面板：从 **禅道** 里读取分配给你的需求、任务与�
 派发成功后（任务处于未开始），面板会自动打开回写弹窗，把这次派发写成一次状态流转：
 
 ```
-PUT /tasks/31/start   { realStarted: "2026-11-17 10:00:00", comment: "已派发 DSH 会话，工作分支 feature/x" }
+PUT /tasks/31/start   { realStarted: "2026-11-17 10:00:00", left: 4, comment: "已派发 DSH 会话，工作分支 feature/x" }
 ```
 
-或者走 CLI：`zentao task start --task-id=31 --real-started=... --comment=...`。
+或者走 CLI：`zentao task start --task-id=31 --real-started=... --left=4 --comment=...`。禅道在「开始」时要求「总计消耗」和「预计剩余」不能同时为 0；弹窗会给出这两个输入并预填任务当前的预计剩余，两项都为空/0 时在计划阶段就提示，不会把禅道的原始报错留给用户。
 
 弹窗**先给你看这次要提交的请求/命令原文**，点确认才发。执行完会重新读一次条目，把「禅道现在到底是什么状态」报给你；回查失败就明说没核实，不会假装成功。
 
@@ -54,7 +54,7 @@ PUT /tasks/31/start   { realStarted: "2026-11-17 10:00:00", comment: "已派发 
 
 | 动作 | 端点 | 必填 |
 | --- | --- | --- |
-| 开始 | `PUT /tasks/{id}/start` | `realStarted` |
+| 开始 | `PUT /tasks/{id}/start` | `realStarted`；`consumed` / `left` 不能同时为 0（弹窗预填当前剩余工时，可改） |
 | 完成 | `PUT /tasks/{id}/finish` | `currentConsumed`、`realStarted`、`finishedDate`（面板自动预填，可改） |
 | 关闭 | `PUT /tasks/{id}/close` | — |
 | 重新激活 | `PUT /tasks/{id}/activate` | — |

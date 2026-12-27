@@ -1024,6 +1024,61 @@ test('a broken write plan cannot be confirmed, and roster failures are reported'
   assert.equal(bugModal.props.title, '解决 Bug #9')
 })
 
+test('the start write dialog collects consumed and left hours with the ZenTao rule', async () => {
+  let captured
+  globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }
+  await import('../lib/client.js')
+  const { WriteModal } = (captured ?? globalThis.__taskHubBundle).factory(() => fakeReact()).__test
+  const labels = {
+    writeTitle_task: '{action}任务 #{id}',
+    action_start: '开始',
+    writeConfirm_start: '确认开始',
+    writeConsumed: '总计消耗（小时）',
+    writeStartHoursHint: '「总计消耗」和「预计剩余」不能同时为 0',
+    writeLeft: '预计剩余（小时）',
+    writeRealStarted: '实际开始',
+    writeAssignedTo: '指派给',
+    writeAssignedToHint: 'hint',
+    writeAssignedToPick: 'pick',
+    writeAssignedToSelect: 'select',
+    writeAssignedToKeep: '(keep)',
+    writeComment: '备注',
+    writeCommentHint: 'hint',
+    writePlanTitle: '将要提交',
+  }
+  const t = (key) => labels[key] ?? key
+  const modal = WriteModal({
+    t,
+    item: { id: 'task-2260', shortId: '#2260', name: '调研', kind: 'task' },
+    action: 'start',
+    input: { consumed: '0', left: '4' },
+    setInput: () => {},
+    plan: { summary: '把任务 #2260 置为进行中', command: ['task', 'start'] },
+    planError: '',
+    busy: false,
+    error: null,
+    resolutions: [],
+    bugTypes: [],
+    users: [],
+    peopleError: '',
+    onSubmit: () => {},
+    onClose: () => {},
+  })
+  const markup = render(modal)
+  assert.match(markup, /总计消耗（小时）/, 'consumed input is shown for start')
+  assert.match(markup, /预计剩余（小时）/, 'left input is shown for start')
+  assert.match(markup, /不能同时为 0/, 'the server rule is surfaced before confirming')
+  const values = []
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return
+    if (node.type === 'input') values.push(node.props?.value)
+    const children = node.props?.children
+    for (const child of Array.isArray(children) ? children : [children]) visit(child)
+  }
+  visit(modal)
+  assert.ok(values.includes('0') && values.includes('4'), 'both hour inputs bind to the write input')
+})
+
 test('containers are only offered when the list came from enumeration', async () => {
   let captured
   globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }

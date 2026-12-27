@@ -19,7 +19,7 @@
 
 | 动作 | 方法 | 路径 | 请求体字段 |
 | --- | --- | --- | --- |
-| 启动任务 | PUT | `/tasks/{taskID}/start` | `realStarted`(必填)、`assignedTo`、`consumed`、`left`、`comment` |
+| 启动任务 | PUT | `/tasks/{taskID}/start` | `realStarted`(必填)、`assignedTo`、`consumed`、`left`、`comment`；`consumed` 和 `left` 不能同时为 0 |
 | 完成任务 | PUT | `/tasks/{taskID}/finish` | `currentConsumed`、`realStarted`、`finishedDate`(三者必填)、`consumed`、`assignedTo`、`comment` |
 | 关闭任务 | PUT | `/tasks/{taskID}/close` | `comment`、`consumed`、`realStarted`、`finishedDate` |
 | 解决 Bug | PUT | `/bugs/{bugID}/resolve` | `resolution`(必填)、`resolvedDate`、`resolvedBuild`、`assignedTo`、`comment` |
@@ -37,6 +37,8 @@ HTTP 状态仍是 200：
 字段校验失败时 `message` 可能是 `{ "currentConsumed": ["总计消耗为0时不能完成任务，请填写本次消耗工时"] }`，
 所以必须检查响应体的 `status`（或 `result`）是否为 `fail`，不能只看 `response.ok`。
 完成任务的接口也会校验：当任务累计消耗为 0 且 `currentConsumed` 为 0 时，禅道会拒绝完成。
+启动任务的接口同样校验：`consumed`（总计消耗）和 `left`（预计剩余）同时为 0（或省略后按 0 处理）时返回
+`{"message":"\"总计消耗\"和\"预计剩余\"不能同时为0"}`，所以插件在计划阶段就要求两者之一大于 0。
 
 框架自身的拒绝另有一套拼写和字段，同样返回 HTTP 200，而且**不带 token**：
 

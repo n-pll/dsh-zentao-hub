@@ -76,10 +76,22 @@ test('writeArgs maps a start to the CLI flags it documents', () => {
   const { args, summary } = writeArgs({
     action: 'start',
     item: { id: 'task-31', kind: 'task' },
-    input: { realStarted: '2026-11-17 10:00:00', comment: '已派发', consumed: 0 },
+    input: { realStarted: '2026-11-17 10:00:00', comment: '已派发', consumed: 0, left: 4 },
   })
-  assert.deepEqual(args, ['task', 'start', '--task-id=31', '--real-started=2026-11-17 10:00:00', '--comment=已派发'])
+  assert.deepEqual(args, [
+    'task', 'start', '--task-id=31', '--real-started=2026-11-17 10:00:00',
+    '--consumed=0', '--left=4', '--comment=已派发',
+  ])
   assert.match(summary, /#31/)
+
+  assert.throws(
+    () => writeArgs({ action: 'start', item: { id: 'task-31', kind: 'task' }, input: { realStarted: '2026-11-17 10:00:00' } }),
+    /不能同时为 0/,
+  )
+  assert.throws(
+    () => writeArgs({ action: 'start', item: { id: 'task-31', kind: 'task' }, input: { consumed: 0, left: 0 } }),
+    /不能同时为 0/,
+  )
 
   const resolve = writeArgs({ action: 'resolve', item: { id: 'bug-9', kind: 'bug' }, input: { resolution: 'fixed' } })
   assert.deepEqual(resolve.args, ['bug', 'resolve', '--bug-id=9', '--resolution=fixed'])
@@ -229,13 +241,18 @@ test('planWrite builds a v2 request the operator can read', () => {
     settings: { zentao: { transport: 'v2' } },
     item: { id: 'task-31', kind: 'task', name: '写接口' },
     action: 'start',
-    input: { realStarted: '2026-11-17 10:00:00', comment: '已派发，分支 feature/x' },
+    input: { realStarted: '2026-11-17 10:00:00', comment: '已派发，分支 feature/x', left: 4 },
   })
   assert.equal(plan.channel, 'v2')
   assert.equal(plan.request.method, 'PUT')
   assert.equal(plan.request.path, '/tasks/31/start')
-  assert.deepEqual(plan.request.body, { realStarted: '2026-11-17 10:00:00', comment: '已派发，分支 feature/x' })
+  assert.deepEqual(plan.request.body, { realStarted: '2026-11-17 10:00:00', left: 4, comment: '已派发，分支 feature/x' })
   assert.match(plan.summary, /#31/)
+
+  assert.throws(
+    () => planWrite({ settings: { zentao: { transport: 'v2' } }, item: { id: 'task-1', kind: 'task' }, action: 'start', input: {} }),
+    /不能同时为 0/,
+  )
 
   const resolve = planWrite({
     settings: { zentao: { transport: 'v2' } },
@@ -257,7 +274,7 @@ test('planWrite caps the note so a stray paste cannot bloat the request', () => 
     settings: { zentao: { transport: 'v2' } },
     item: { id: 'task-1', kind: 'task' },
     action: 'start',
-    input: { comment: 'x'.repeat(900) },
+    input: { comment: 'x'.repeat(900), left: 4 },
   })
   assert.equal(plan.request.body.comment.length, 500)
 })
@@ -281,12 +298,12 @@ test('executeWrite PUTs the v2 transition and re-reads the item', async () => {
     credentials: { account: 'spring', password: 'pw' },
     item: { id: 'task-31', kind: 'task', remoteId: '31', name: '写接口' },
     action: 'start',
-    input: { realStarted: '2026-11-17 10:00:00', comment: '已派发' },
+    input: { realStarted: '2026-11-17 10:00:00', comment: '已派发', left: 4 },
     fetchImpl,
   })
   const put = calls.find((call) => call.path === '/api.php/v2/tasks/31/start')
   assert.equal(put.method, 'PUT')
-  assert.deepEqual(put.body, { realStarted: '2026-11-17 10:00:00', comment: '已派发' })
+  assert.deepEqual(put.body, { realStarted: '2026-11-17 10:00:00', left: 4, comment: '已派发' })
   assert.equal(result.verification.status, 'doing')
   assert.equal(result.verification.statusLabel, '进行中')
 })
@@ -343,14 +360,15 @@ test('executeWrite runs the CLI command and verifies with a get', async () => {
     credentials: {},
     item: { id: 'task-31', kind: 'task', remoteId: '31', name: '写接口' },
     action: 'start',
-    input: { comment: '已派发' },
+    input: { comment: '已派发', left: 4 },
     runner,
   })
   const startCall = runner.calls.find((call) => call[1] === 'start')
   assert.equal(startCall[0], 'task')
   assert.equal(startCall[2], '--task-id=31')
   assert.match(startCall[3], /^--real-started=\d{4}-\d{2}-\d{2} /)
-  assert.equal(startCall[4], '--comment=已派发')
+  assert.equal(startCall[4], '--left=4')
+  assert.equal(startCall[5], '--comment=已派发')
   assert.equal(result.verification.status, 'doing')
 })
 

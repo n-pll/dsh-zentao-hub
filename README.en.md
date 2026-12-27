@@ -40,10 +40,10 @@ After 提测, bugs are what a developer actually gets handed — and "which P1 i
 After a successful dispatch of a task that is still 未开始, the panel opens the write-back dialog and turns the dispatch into a state transition:
 
 ```
-PUT /tasks/31/start   { realStarted: "2026-11-17 10:00:00", comment: "dispatched to a DSH session on feature/x" }
+PUT /tasks/31/start   { realStarted: "2026-11-17 10:00:00", left: 4, comment: "dispatched to a DSH session on feature/x" }
 ```
 
-or through the CLI: `zentao task start --task-id=31 --real-started=... --comment=...`.
+or through the CLI: `zentao task start --task-id=31 --real-started=... --left=4 --comment=...`. ZenTao rejects starting a task when total consumed and hours left are both 0; the start dialog exposes both inputs, prefills the task's current hours left, and reports the rule while building the plan instead of surfacing the raw ZenTao error.
 
 The dialog shows **the exact request or command first** and only sends after you confirm. Bug cards get a 「解决」 action with a `resolution` choice (fixed / notrepro / bydesign / duplicate / external / postponed / willnotfix / tostory) plus a note. After executing, the item is re-read and the state ZenTao actually stored is reported; if the re-read fails, the plugin says it could not verify instead of claiming success.
 
