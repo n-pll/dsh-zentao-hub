@@ -380,10 +380,17 @@ test('dispatching a ZenTao business requirement preserves its type in the API re
   assert.deepEqual(request.body.story, story)
 })
 
-test('the panel toolbar sorts the visible list and switches direction', async () => {
+test('the panel toolbar sorts the visible list and persists the choice', async (testContext) => {
   let captured
   globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }
   await import('../lib/client.js')
+  const savedSorts = []
+  testContext.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(String(url), '/api/zentao/settings')
+    assert.equal(init.method, 'POST')
+    savedSorts.push(JSON.parse(init.body))
+    return Response.json({ ok: true, value: { settings: {} } })
+  })
   const stories = [
     { uid: 'zentao:task-1', id: 'task-1', remoteId: '1', shortId: '#1', kind: 'task', source: 'zentao', name: 'A 第一条', vStatus: '未开始', completed: false, priority: '3', priorityLabel: 'P3', due: '2026-12-20', created: '2026-12-01 10:00:00', modified: '2026-12-10 10:00:00', owner: '张三', iterationName: '迭代A' },
     { uid: 'zentao:task-2', id: 'task-2', remoteId: '2', shortId: '#2', kind: 'task', source: 'zentao', name: 'B 第二条', vStatus: '研发中', completed: false, priority: '2', priorityLabel: 'P2', due: '2026-12-25', created: '2026-12-02 10:00:00', modified: '2026-12-12 10:00:00', owner: '李四', iterationName: '迭代A' },
@@ -437,6 +444,14 @@ test('the panel toolbar sorts the visible list and switches direction', async ()
   // Priority ascending puts P1 before P2 and P3.
   sortSelect().props.onChange({ target: { value: 'priority' } })
   assert.deepEqual(order(), ['C 第三条', 'B 第二条', 'A 第一条'])
+  // Writes are serialized, so the last choice wins on the host even when the
+  // field and direction change in quick succession.
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(savedSorts, [
+    { sortKey: 'due', sortDir: 'asc' },
+    { sortKey: 'due', sortDir: 'desc' },
+    { sortKey: 'priority', sortDir: 'asc' },
+  ])
 })
 
 test('the ZenTao picker supports multiple checkboxes and keeps scope IDs separate', async () => {
@@ -612,7 +627,7 @@ test('the board groups source status labels and searches parent IDs and applicat
 })
 
 test('list sorting orders by field with missing values last and stable ties', () => {
-  const { sortStories, SORT_FIELDS } = globalThis.__taskHubBundle.factory(() => fakeReact()).__test
+  const { sortStories, sortStateOf, SORT_FIELDS } = globalThis.__taskHubBundle.factory(() => fakeReact()).__test
   assert.deepEqual(SORT_FIELDS.map((field) => field.key), [
     'modified', 'created', 'due', 'priority', 'status', 'id', 'name', 'owner',
   ])
@@ -642,6 +657,13 @@ test('list sorting orders by field with missing values last and stable ties', ()
   assert.deepEqual(ids(sortStories(stories, { key: 'owner', dir: 'asc' })), ['task-2', 'task-10', 'task-9', 'task-31'])
   // An unknown field or direction falls back to the default recency order.
   assert.deepEqual(ids(sortStories(stories, { key: 'unknown', dir: 'sideways' })), ['task-10', 'task-2', 'task-31', 'task-9'])
+  // Saved settings normalize the same way; a missing or bad direction takes
+  // the field's natural direction.
+  assert.deepEqual(sortStateOf(undefined), { key: 'modified', dir: 'desc' })
+  assert.deepEqual(sortStateOf({ sortKey: 'due', sortDir: 'asc' }), { key: 'due', dir: 'asc' })
+  assert.deepEqual(sortStateOf({ sortKey: 'priority' }), { key: 'priority', dir: 'asc' })
+  assert.deepEqual(sortStateOf({ sortKey: 'due', sortDir: 'weird' }), { key: 'due', dir: 'asc' })
+  assert.deepEqual(sortStateOf({ sortKey: 'bogus', sortDir: 'asc' }), { key: 'modified', dir: 'asc' })
 })
 
 test('continuing a linked conversation hides checkout fields and keeps historical conversations selectable', () => {

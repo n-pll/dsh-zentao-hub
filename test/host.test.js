@@ -176,6 +176,17 @@ test('the host registers its routes under /api/zentao and reports state', async 
   assert.equal(state.credentialPresence.password, true)
   assert.equal(state.dataDir, store.DATA_DIR)
   assert.match(state.version, /^\d+\.\d+\.\d+$/)
+  // The toolbar's sort preference is a normal host setting, so reopening the
+  // panel or reloading the page reads back the same ordering.
+  const sorted = await host.value('settings', { sortKey: 'due', sortDir: 'asc' })
+  assert.equal(sorted.settings.sortKey, 'due')
+  assert.equal(sorted.settings.sortDir, 'asc')
+  const persisted = await store.loadSettings()
+  assert.equal(persisted.sortKey, 'due')
+  assert.equal(persisted.sortDir, 'asc')
+  const invalid = await host.value('settings', { sortKey: 'bogus', sortDir: 'sideways' })
+  assert.equal(invalid.settings.sortKey, 'modified')
+  assert.equal(invalid.settings.sortDir, 'desc')
 })
 
 test('settings refuse to keep a login for a different site, version or account', async () => {

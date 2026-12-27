@@ -16,8 +16,20 @@ test('normalizeSettings fills every ZenTao default', () => {
   assert.deepEqual(settings.zentao.containerNames, {})
   assert.equal(settings.useWorktree, true)
   assert.equal(settings.excludeCompleted, true)
+  assert.equal(settings.sortKey, 'modified')
+  assert.equal(settings.sortDir, 'desc')
   assert.equal(settings.defaultWorkspacePath, '')
   assert.equal(settings.agentPreset, '')
+})
+
+test('normalizeSettings keeps valid sort preferences and drops unknown ones', () => {
+  const pick = (raw) => {
+    const settings = normalizeSettings(raw)
+    return { sortKey: settings.sortKey, sortDir: settings.sortDir }
+  }
+  assert.deepEqual(pick({ sortKey: 'due', sortDir: 'asc' }), { sortKey: 'due', sortDir: 'asc' })
+  assert.deepEqual(pick({ sortKey: 'priority', sortDir: 'desc' }), { sortKey: 'priority', sortDir: 'desc' })
+  assert.deepEqual(pick({ sortKey: 'bogus', sortDir: 'sideways' }), { sortKey: 'modified', sortDir: 'desc' })
 })
 
 test('normalizeSettings keeps explicit booleans and trims strings', () => {
