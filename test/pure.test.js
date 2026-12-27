@@ -93,7 +93,7 @@ test('buildTaskPrompt names the ZenTao item kind and keeps execution context', (
       url: 'https://z.example.com/story-view-101.html',
       description: '<p>支持 CSV 导出</p>',
     },
-    { branch: 'feature/export', baseBranch: 'main', worktreePath: '/repo/.dsh-worktrees/repo-feature-export' },
+    { branch: 'feature/export', baseBranch: 'main', worktreePath: '/repo/.agents/worktrees/feature/export' },
   )
   assert.match(prompt, /^# 禅道研发需求 #101：导出报表/)
   assert.match(prompt, /需求地址：https:\/\/z\.example\.com\/story-view-101\.html/)
@@ -150,9 +150,9 @@ test('sessionTitleFor prefers branch plus title and caps the length', () => {
   assert.match(long, /…$/)
 })
 
-test('worktreePathFor derives a sibling directory from repo and branch', () => {
+test('worktreePathFor puts the checkout in the native .agents/worktrees pool', () => {
   const target = worktreePathFor('/work/app', 'feature/login')
-  assert.equal(target, '/work/.dsh-worktrees/app-feature-login')
+  assert.equal(target, '/work/app/.agents/worktrees/feature/login')
 })
 
 test('a malformed character entity cannot break prompt assembly', () => {

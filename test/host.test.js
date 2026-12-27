@@ -74,7 +74,14 @@ function setupHost({ secrets = {}, items = [], workspace } = {}) {
   const workspaces = new Map(workspace ? [[workspace.id, workspace]] : [])
   const routes = new Map()
   const created = []
+  const moves = []
   const behavior = { listError: false, attachError: false }
+  if (workspace && typeof workspace.attachSession !== 'function') {
+    workspace.attachSession = async function (id) {
+      if (behavior.attachError) throw new Error('test attach failure')
+      if (!this.sessionIds.includes(id)) this.sessionIds.push(id)
+    }
+  }
   const services = {
     connection: { fetch: { register(route) { routes.set(route.path, route.fetch) } } },
     workspaceRegistry: {
@@ -115,6 +122,12 @@ function setupHost({ secrets = {}, items = [], workspace } = {}) {
       async rename() {},
       async prompt() { assert.fail('a draft should not be sent') },
     },
+    agents: {
+      get: (id) => ({ id, session: { id } }),
+    },
+    workingDirectory: {
+      async set(agent, cwd) { moves.push({ session: agent.session.id, cwd }) },
+    },
   }
   host.apply({
     get: (name) => services[name],
@@ -130,7 +143,7 @@ function setupHost({ secrets = {}, items = [], workspace } = {}) {
     assert.equal(result.ok, true, result.error?.message)
     return result.value
   }
-  return { behavior, created, request, call, value, routes }
+  return { behavior, created, moves, request, call, value, routes }
 }
 
 test('the host registers its routes under /api/zentao and reports state', async () => {
@@ -349,7 +362,7 @@ test('new conversation reuses the original worktree, retries its draft, and keep
     items: [{ sessionId: 'original', blank: false }],
     workspace: {
       id: 'w1',
-      path: checkout,
+      path: repo,
       sessionIds: ['original'],
       async attachSession(id) {
         if (host.behavior.attachError) throw new Error('test attach failure')
@@ -369,6 +382,7 @@ test('new conversation reuses the original worktree, retries its draft, and keep
   assert.equal(result.workspaceId, original.workspaceId)
   assert.equal(result.branch, original.branch)
   assert.equal(result.worktreePath, original.worktreePath)
+  assert.deepEqual(host.moves, [{ session: 'new-1', cwd: checkout }])
   assert.match(result.draft.text, /feature\/original/)
   assert.equal(result.draftPending, false)
   assert.equal(result.previousSessions[0].sessionId, 'original')
@@ -390,7 +404,7 @@ test('the task branch is prepared or reused when the original workspace moved on
       const branch = 'feature/zentao-101'
       const checkout = alreadyCheckedOut
         ? path.join(root, '..', path.basename(root) + '-other-worktree')
-        : path.join(root, '..', '.dsh-worktrees', path.basename(root) + '-' + branch.replace(/\//g, '-'))
+        : path.join(root, '.agents', 'worktrees', branch)
       child.after(() => Promise.all([repo, checkout].map((target) => rm(target, { force: true, recursive: true }))))
       const original = { sessionId: 'original', branch, workspaceId: 'w1', repoPath: root }
       await store.saveState({ 'zentao:story-101': original })
@@ -413,7 +427,8 @@ test('the task branch is prepared or reused when the original workspace moved on
       const result = await host.value('dispatch', request)
       assert.equal(result.branch, branch)
       assert.equal(result.worktreePath, checkout)
-      assert.notEqual(result.workspaceId, original.workspaceId)
+      assert.equal(result.workspaceId, original.workspaceId)
+      assert.deepEqual(host.moves, [{ session: result.sessionId, cwd: checkout }])
       assert.equal(await gitExec(checkout, ['branch', '--show-current']), branch + '\n')
       assert.equal(await gitExec(repo, ['branch', '--show-current']), 'main\n')
       assert.equal(await readFile(path.join(repo, 'a.txt'), 'utf8'), 'original worktree edit\n')

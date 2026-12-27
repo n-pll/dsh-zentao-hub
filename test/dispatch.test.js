@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { DispatchError, deliverAssets, dispatchStory, git } from '../lib/dispatch.js'
+import { DispatchError, deliverAssets, dispatchStory, git, worktreePathFor } from '../lib/dispatch.js'
 import { readDraftAsset } from '../lib/drafts.js'
 import { commitAll, gitExec, tempRepo } from './helpers.js'
 
@@ -20,7 +20,9 @@ const STORY = {
 
 function makeRegistry() {
   const workspaces = new Map()
+  const archived = []
   return {
+    archived,
     get(id) {
       return workspaces.get(id)
     },
@@ -43,18 +45,24 @@ function makeRegistry() {
       workspaces.set(workspace.id, workspace)
       return workspace
     },
+    async archiveSession(id) {
+      archived.push(id)
+    },
   }
 }
 
 function makeSessions(options = {}) {
   const calls = { create: [], prompt: [], rename: [] }
+  const log = options.log ?? []
   return {
     calls,
     async create(request) {
+      log.push('create')
       calls.create.push(request)
       return { sessionId: options.sessionId ?? 'session-1' }
     },
     async prompt(request) {
+      log.push('prompt')
       calls.prompt.push(request)
       if (options.promptFails) throw new Error('agent busy')
       return { accepted: true }
@@ -63,6 +71,29 @@ function makeSessions(options = {}) {
       calls.rename.push(request)
     },
   }
+}
+
+function makeRuntime(options = {}) {
+  const log = options.log ?? []
+  const moves = []
+  const agents = {
+    get(sessionId) {
+      if (options.missingAgent) return undefined
+      return { id: sessionId, session: { id: sessionId } }
+    },
+  }
+  const workingDirectory = {
+    moves,
+    get(session) {
+      return [...moves].reverse().find((move) => move.session === session.id)?.cwd ?? ''
+    },
+    async set(agent, cwd) {
+      log.push('move')
+      if (options.moveFails) throw new Error('move refused')
+      moves.push({ session: agent.session.id, cwd })
+    },
+  }
+  return { agents, workingDirectory, moves, log }
 }
 
 function makeUploads(options = {}) {
@@ -83,23 +114,33 @@ function makeUploads(options = {}) {
 test('worktree dispatch creates the checkout, session, and text-only prompt', async () => {
   const repo = await tempRepo()
   const registry = makeRegistry()
-  const sessions = makeSessions()
+  const runtime = makeRuntime()
+  const sessions = makeSessions({ log: runtime.log })
   const uploads = makeUploads()
 
   const record = await dispatchStory(
     {
       story: STORY,
       settings: { baseBranch: 'main', useWorktree: true },
-      services: { workspaceRegistry: registry, sessionController: sessions, fileUploads: uploads },
+      services: {
+        workspaceRegistry: registry, sessionController: sessions, fileUploads: uploads,
+        agents: runtime.agents, workingDirectory: runtime.workingDirectory,
+      },
       options: { branchName: 'issue_1004297', workspacePath: repo, useWorktree: true, baseBranch: 'main' },
     },
     git,
   )
 
   assert.equal(record.branch, 'issue_1004297')
-  assert.equal(record.worktreePath.length > 0, true)
+  assert.equal(record.worktreePath, worktreePathFor(repo, 'issue_1004297'))
   assert.equal(await fs.readFile(path.join(record.worktreePath, 'a.txt'), 'utf8'), 'one\n')
   assert.equal(sessions.calls.create[0].workspaceId, record.workspaceId)
+  assert.equal(registry.list().length, 1)
+  assert.equal(registry.list()[0].path, repo)
+  assert.equal(record.workspaceId, registry.list()[0].id)
+  assert.deepEqual(runtime.moves, [{ session: 'session-1', cwd: record.worktreePath }])
+  assert.deepEqual(runtime.log, ['create', 'move', 'prompt'])
+  assert.equal(await fs.readFile(path.join(repo, '.agents', 'worktrees', '.gitignore'), 'utf8'), '*\n')
   assert.equal(sessions.calls.prompt[0].content.length, 1)
   assert.match(sessions.calls.prompt[0].content[0].text, /禅道需求 #1004297/)
   assert.deepEqual(record.attachments, [])
@@ -108,12 +149,16 @@ test('worktree dispatch creates the checkout, session, and text-only prompt', as
 test('the dialog text only appends to the generated brief', async () => {
   const repo = await tempRepo()
   const sessions = makeSessions()
+  const runtime = makeRuntime()
 
   await dispatchStory(
     {
       story: STORY,
       settings: { baseBranch: 'main', useWorktree: true },
-      services: { workspaceRegistry: makeRegistry(), sessionController: sessions, fileUploads: makeUploads() },
+      services: {
+        workspaceRegistry: makeRegistry(), sessionController: sessions, fileUploads: makeUploads(),
+        agents: runtime.agents, workingDirectory: runtime.workingDirectory,
+      },
       options: {
         branchName: 'issue_1004297',
         workspacePath: repo,
@@ -135,12 +180,16 @@ test('the dialog text only appends to the generated brief', async () => {
 test('an explicit prompt still replaces the generated brief', async () => {
   const repo = await tempRepo()
   const sessions = makeSessions()
+  const runtime = makeRuntime()
 
   await dispatchStory(
     {
       story: STORY,
       settings: { baseBranch: 'main', useWorktree: true },
-      services: { workspaceRegistry: makeRegistry(), sessionController: sessions, fileUploads: makeUploads() },
+      services: {
+        workspaceRegistry: makeRegistry(), sessionController: sessions, fileUploads: makeUploads(),
+        agents: runtime.agents, workingDirectory: runtime.workingDirectory,
+      },
       options: { branchName: 'issue_1004297', workspacePath: repo, useWorktree: true, baseBranch: 'main', prompt: '自定义说明', extraInstructions: '忽略' },
     },
     git,
@@ -205,6 +254,7 @@ test('a draft dispatch fills the composer instead of sending', async () => {
   const repo = await tempRepo()
   const registry = makeRegistry()
   const sessions = makeSessions()
+  const runtime = makeRuntime()
   const uploads = makeUploads()
   const draftRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'task-hub-draft-'))
 
@@ -212,7 +262,10 @@ test('a draft dispatch fills the composer instead of sending', async () => {
     {
       story: STORY,
       settings: { baseBranch: 'main', useWorktree: true },
-      services: { workspaceRegistry: registry, sessionController: sessions, fileUploads: uploads },
+      services: {
+        workspaceRegistry: registry, sessionController: sessions, fileUploads: uploads,
+        agents: runtime.agents, workingDirectory: runtime.workingDirectory,
+      },
       loadAttachments: async () => ({
         files: [{ name: '原型.html', data: new Uint8Array([1, 2, 3, 4]) }],
         images: [{ name: 'shot.png', mediaType: 'image/png', data: new Uint8Array([137, 80, 78, 71]) }],
@@ -233,6 +286,7 @@ test('a draft dispatch fills the composer instead of sending', async () => {
   assert.equal(sessions.calls.prompt.length, 0)
   assert.equal(uploads.uploads.length, 0)
   assert.equal(record.status, 'draft')
+  assert.deepEqual(runtime.moves, [{ session: 'session-1', cwd: record.worktreePath }])
   assert.match(record.draft.text, /禅道需求 #1004297/)
   assert.deepEqual(record.draft.files, ['原型.html'])
   assert.deepEqual(record.draft.images, ['shot.png'])
@@ -295,6 +349,7 @@ test('an attachment upload failure is loud and carries the session id', async ()
   const repo = await tempRepo()
   const registry = makeRegistry()
   const sessions = makeSessions()
+  const runtime = makeRuntime()
   const uploads = makeUploads({ uploadFails: true })
 
   await assert.rejects(
@@ -303,7 +358,10 @@ test('an attachment upload failure is loud and carries the session id', async ()
         {
           story: STORY,
           settings: { baseBranch: 'main', useWorktree: true },
-          services: { workspaceRegistry: registry, sessionController: sessions, fileUploads: uploads },
+          services: {
+            workspaceRegistry: registry, sessionController: sessions, fileUploads: uploads,
+            agents: runtime.agents, workingDirectory: runtime.workingDirectory,
+          },
           loadAttachments: async () => [{ name: '原型.html', data: new Uint8Array([1]) }],
           options: { branchName: 'issue_1004297', workspacePath: repo, useWorktree: true, baseBranch: 'main' },
         },
@@ -344,6 +402,7 @@ test('deliverAssets backfills files and screenshots into an existing session', a
 test('a prompt failure keeps the dispatcher informed', async () => {
   const repo = await tempRepo()
   const registry = makeRegistry()
+  const runtime = makeRuntime()
   const sessions = makeSessions({ sessionId: 'session-9', promptFails: true })
 
   await assert.rejects(
@@ -352,7 +411,10 @@ test('a prompt failure keeps the dispatcher informed', async () => {
         {
           story: STORY,
           settings: { baseBranch: 'main', useWorktree: true },
-          services: { workspaceRegistry: registry, sessionController: sessions, fileUploads: makeUploads() },
+          services: {
+            workspaceRegistry: registry, sessionController: sessions, fileUploads: makeUploads(),
+            agents: runtime.agents, workingDirectory: runtime.workingDirectory,
+          },
           options: { branchName: 'issue_1004297', workspacePath: repo, useWorktree: true, baseBranch: 'main' },
         },
         git,
@@ -443,4 +505,123 @@ test('a branch that is already checked out is reused, not failed', async () => {
   assert.equal(checkout.cwd, repoRoot)
   assert.equal(checkout.snapshot.switched, false)
   assert.ok(!calls.some((call) => call.startsWith('worktree add')), 'git never tries a second checkout')
+})
+
+test('worktree dispatch joins the selected workspace and moves only the working directory', async () => {
+  const repo = await tempRepo()
+  const registry = makeRegistry()
+  const selected = registry.create(repo, '项目仓库')
+  const runtime = makeRuntime()
+  const sessions = makeSessions({ log: runtime.log })
+
+  const record = await dispatchStory(
+    {
+      story: STORY,
+      settings: { useWorktree: true },
+      services: {
+        workspaceRegistry: registry, sessionController: sessions, fileUploads: makeUploads(),
+        agents: runtime.agents, workingDirectory: runtime.workingDirectory,
+      },
+      options: { branchName: 'feature/export', workspaceId: selected.id, useWorktree: true, baseBranch: 'main' },
+    },
+    git,
+  )
+
+  assert.equal(registry.list().length, 1, 'no workspace is created for the worktree')
+  assert.equal(record.workspaceId, selected.id)
+  assert.equal(sessions.calls.create[0].workspaceId, selected.id)
+  assert.equal(record.worktreePath, worktreePathFor(repo, 'feature/export'))
+  assert.deepEqual(runtime.moves, [{ session: 'session-1', cwd: record.worktreePath }])
+  assert.deepEqual(runtime.log, ['create', 'move', 'prompt'])
+  assert.equal(await fs.readFile(path.join(record.worktreePath, 'a.txt'), 'utf8'), 'one\n')
+  assert.equal(await fs.readFile(path.join(repo, '.agents', 'worktrees', '.gitignore'), 'utf8'), '*\n')
+})
+
+test('a legacy .dsh-worktrees checkout is reused while the session joins the repository workspace', async (t) => {
+  const repo = await tempRepo()
+  const legacy = path.join(path.dirname(repo), '.dsh-worktrees', `${path.basename(repo)}-feature-old`)
+  t.after(() => fs.rm(legacy, { recursive: true, force: true }))
+  await gitExec(repo, ['worktree', 'add', '-b', 'feature/old', legacy, 'main'])
+  const registry = makeRegistry()
+  const legacyWorkspace = registry.create(legacy, `${path.basename(repo)} · feature/old`)
+  const parent = registry.create(repo, path.basename(repo))
+  const runtime = makeRuntime()
+  const sessions = makeSessions()
+
+  const record = await dispatchStory(
+    {
+      story: STORY,
+      settings: { useWorktree: true },
+      services: {
+        workspaceRegistry: registry, sessionController: sessions, fileUploads: makeUploads(),
+        agents: runtime.agents, workingDirectory: runtime.workingDirectory,
+      },
+      reuseCheckout: {
+        sessionId: 'old-session', branch: 'feature/old', workspaceId: legacyWorkspace.id,
+        repoPath: repo, worktreePath: legacy, baseBranch: 'main',
+      },
+      options: { useWorktree: true, deliver: 'draft' },
+    },
+    git,
+  )
+
+  assert.equal(record.workspaceId, parent.id)
+  assert.equal(sessions.calls.create[0].workspaceId, parent.id)
+  assert.equal(record.worktreePath, legacy)
+  assert.deepEqual(runtime.moves, [{ session: 'session-1', cwd: legacy }])
+  assert.equal(registry.list().length, 2, 'no third workspace is created')
+  assert.deepEqual(registry.archived, [])
+  assert.match((await git(['worktree', 'list', '--porcelain'], repo)).stdout, /feature\/old/)
+})
+
+test('worktree dispatch refuses to run before git when host relocation services are missing', async () => {
+  const repo = await tempRepo()
+  const registry = makeRegistry()
+  const sessions = makeSessions()
+
+  await assert.rejects(
+    () => dispatchStory(
+      {
+        story: STORY,
+        settings: { useWorktree: true },
+        services: { workspaceRegistry: registry, sessionController: sessions, fileUploads: makeUploads() },
+        options: { branchName: 'issue_1004297', workspacePath: repo, useWorktree: true, baseBranch: 'main' },
+      },
+      git,
+    ),
+    (error) => error.code === 'dispatch/missing-service' && /workingDirectory/.test(error.message),
+  )
+  assert.equal(sessions.calls.create.length, 0)
+  assert.equal(registry.list().length, 0)
+  await assert.rejects(() => fs.access(path.join(repo, '.agents')), 'git was never touched')
+})
+
+test('failing to move the new session into its worktree hides the blank session', async () => {
+  const repo = await tempRepo()
+  const registry = makeRegistry()
+  const runtime = makeRuntime({ moveFails: true })
+  const sessions = makeSessions()
+
+  await assert.rejects(
+    () => dispatchStory(
+      {
+        story: STORY,
+        settings: { useWorktree: true },
+        services: {
+          workspaceRegistry: registry, sessionController: sessions, fileUploads: makeUploads(),
+          agents: runtime.agents, workingDirectory: runtime.workingDirectory,
+        },
+        options: { branchName: 'issue_1004297', workspacePath: repo, useWorktree: true, baseBranch: 'main' },
+      },
+      git,
+    ),
+    (error) => {
+      assert.equal(error.code, 'dispatch/workdir-failed')
+      assert.equal(error.details.sessionId, 'session-1')
+      assert.equal(error.details.rollback.ok, true)
+      return true
+    },
+  )
+  assert.deepEqual(registry.archived, ['session-1'])
+  assert.equal(sessions.calls.prompt.length, 0)
 })
