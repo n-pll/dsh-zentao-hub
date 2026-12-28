@@ -99,7 +99,7 @@ Open 「设置」 in the panel:
 ## Development
 
 ```bash
-npm test     # 131 tests: pure helpers, the three read channels, write planning/execution, git flows, host routes, client rendering and the badge
+npm test     # 132 tests: pure helpers, the three read channels, write planning/execution, git flows, host routes, client rendering and the badge
 ```
 
 An installed bundle needs a DSH restart to load the new JS generation.
@@ -115,6 +115,11 @@ Releases use npm Trusted Publishing: add a GitHub Actions trusted publisher on n
 - The plugin does not plan the work; the dispatched agent does.
 
 ## Changelog
+
+### 0.4.0-rc.1.2
+
+- **Start dialog defaults hours left to 2**: ZenTao marks a task done when starting it with `left = 0`. The start dialog now prefills `2` when the task has no positive hours left (an existing positive remainder is kept), so confirming after only entering total consumed no longer completes the task.
+- Tests grew to 132.
 
 ### 0.4.0-rc.1.1
 
