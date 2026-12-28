@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { DispatchError, deliverAssets, dispatchStory, git, worktreePathFor } from '../lib/dispatch.js'
+import { DispatchError, deliverAssets, dispatchStory, git, workspaceDirectory, worktreePathFor } from '../lib/dispatch.js'
 import { readDraftAsset } from '../lib/drafts.js'
 import { commitAll, gitExec, tempRepo } from './helpers.js'
 
@@ -20,9 +20,20 @@ const STORY = {
 
 function makeRegistry() {
   const workspaces = new Map()
+  const environments = new Map()
   const archived = []
+  let environmentSeq = 0
+  const mainDirectory = (environmentId) => {
+    const environment = environments.get(environmentId)
+    if (!environment) throw new Error(`unknown environment: ${environmentId}`)
+    return environment.resources[0].path
+  }
+  const directoryOf = (workspace) => workspace.defaultEnvironmentId
+    ? mainDirectory(workspace.defaultEnvironmentId)
+    : workspace.path
   return {
     archived,
+    environments: { mainDirectory },
     get(id) {
       return workspaces.get(id)
     },
@@ -30,12 +41,19 @@ function makeRegistry() {
       return [...workspaces.values()]
     },
     resolveByPath(target) {
-      return [...workspaces.values()].find((workspace) => workspace.path === target)
+      return [...workspaces.values()].find((workspace) => directoryOf(workspace) === target)
     },
-    create(target, title) {
+    async create(target, title) {
+      const environmentId = `env-${++environmentSeq}`
+      environments.set(environmentId, {
+        id: environmentId,
+        resources: [{ kind: 'dir', path: target }],
+        createdAt: '',
+        updatedAt: '',
+      })
       const workspace = {
         id: `ws-${workspaces.size + 1}`,
-        path: target,
+        defaultEnvironmentId: environmentId,
         title,
         sessionIds: [],
         async attachSession(id) {
@@ -50,6 +68,13 @@ function makeRegistry() {
     },
   }
 }
+
+test('workspaceDirectory prefers the DSH 0.4 default environment and falls back to legacy Workspace.path', () => {
+  const registry = { environments: { mainDirectory: (id) => id === 'env-1' ? '/repo' : (() => { throw new Error('unknown') })() } }
+  assert.equal(workspaceDirectory(registry, { defaultEnvironmentId: 'env-1', path: '/legacy' }), '/repo')
+  assert.equal(workspaceDirectory({}, { path: '/legacy' }), '/legacy')
+  assert.equal(workspaceDirectory({}, {}), '')
+})
 
 function makeSessions(options = {}) {
   const calls = { create: [], prompt: [], rename: [] }
@@ -136,8 +161,10 @@ test('worktree dispatch creates the checkout, session, and text-only prompt', as
   assert.equal(await fs.readFile(path.join(record.worktreePath, 'a.txt'), 'utf8'), 'one\n')
   assert.equal(sessions.calls.create[0].workspaceId, record.workspaceId)
   assert.equal(registry.list().length, 1)
-  assert.equal(registry.list()[0].path, repo)
-  assert.equal(record.workspaceId, registry.list()[0].id)
+  const workspace = registry.list()[0]
+  assert.equal(workspace.path, undefined)
+  assert.equal(registry.environments.mainDirectory(workspace.defaultEnvironmentId), repo)
+  assert.equal(record.workspaceId, workspace.id)
   assert.deepEqual(runtime.moves, [{ session: 'session-1', cwd: record.worktreePath }])
   assert.deepEqual(runtime.log, ['create', 'move', 'prompt'])
   assert.equal(await fs.readFile(path.join(repo, '.agents', 'worktrees', '.gitignore'), 'utf8'), '*\n')
@@ -510,7 +537,7 @@ test('a branch that is already checked out is reused, not failed', async () => {
 test('worktree dispatch joins the selected workspace and moves only the working directory', async () => {
   const repo = await tempRepo()
   const registry = makeRegistry()
-  const selected = registry.create(repo, '项目仓库')
+  const selected = await registry.create(repo, '项目仓库')
   const runtime = makeRuntime()
   const sessions = makeSessions({ log: runtime.log })
 
@@ -543,8 +570,8 @@ test('a legacy .dsh-worktrees checkout is reused while the session joins the rep
   t.after(() => fs.rm(legacy, { recursive: true, force: true }))
   await gitExec(repo, ['worktree', 'add', '-b', 'feature/old', legacy, 'main'])
   const registry = makeRegistry()
-  const legacyWorkspace = registry.create(legacy, `${path.basename(repo)} · feature/old`)
-  const parent = registry.create(repo, path.basename(repo))
+  const legacyWorkspace = await registry.create(legacy, `${path.basename(repo)} · feature/old`)
+  const parent = await registry.create(repo, path.basename(repo))
   const runtime = makeRuntime()
   const sessions = makeSessions()
 

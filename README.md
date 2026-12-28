@@ -71,12 +71,14 @@ PUT /tasks/31/start   { realStarted: "2026-11-17 10:00:00", left: 4, comment: "�
 
 ```sh
 dsh plugin --profile web add dsh-zentao-hub                     # 从 npm 装（推荐）
-dsh plugin --profile web add github:SivanCola/dsh-zentao-hub    # 或从 GitHub 装
+dsh plugin --profile web add github:n-pll/dsh-zentao-hub    # 或从 GitHub 装
 ```
 
 > **包名与仓库名**：都是 `dsh-zentao-hub`。刻意避开了 `dsh-zentao`——那个名字在 npm 上属于别人的无关插件。
+>
+> 本仓库是 `SivanCola/dsh-zentao-hub` 的 fork：`upstream` 跟踪上游，`origin` 承载独立演进，按 Git 源安装。
 
-装完重启 `dsh web`，侧边栏会出现「禅道」。桌面端请在应用内的 **设置 → 插件** 里安装。需要 DSH 0.2.1+，已适配 0.3.x（0.3.0-rc.2 实测）。用 `cli` 通道还需要 `npm i -g zentao-cli`（建议 0.4.4+）并先 `zentao auth login`。
+装完重启 `dsh web`，侧边栏会出现「禅道」。桌面端请在应用内的 **设置 → 插件** 里安装。需要 DSH 0.4.x（0.4.0-rc.1 实测）。插件版本完整对齐 DSH（如 DSH `0.4.0-rc.1` → 插件 `0.4.0-rc.1.1`，末尾 `.1` 为自身迭代后缀）。用 `cli` 通道还需要 `npm i -g zentao-cli`（建议 0.4.4+）并先 `zentao auth login`。
 
 ## 首次配置
 
@@ -106,12 +108,12 @@ dsh plugin --profile web add github:SivanCola/dsh-zentao-hub    # 或从 GitHub 
 - 回写是不可逆的真实操作：计划与执行分两次调用，计划先展示，确认后才落库；`comment` 上限 500 字。
 - `cli` 通道没有二进制下载能力（v2 也没有附件下载端点），所以没另配账号密码时草稿里会明确写「附件未随任务下发」，而不是静默丢附件。
 - 老版本 `zentao-cli`（≤0.4.1）的参数解析不同，插件会把 `E2009` 识别成「CLI 版本过旧」并给升级命令，而不是报参数错误。
-- 独立 worktree 派发依赖宿主提供 `agents` 与 `workingDirectory` 服务（0.3.0-rc.2 实测）；缺少时会在动 git 前报 `dispatch/missing-service`。会话目录切换失败会报 `dispatch/workdir-failed` 并尽力把刚建的空会话归档；旧派发记录续派时新会话归到仓库自身工作区。
+- 独立 worktree 派发依赖宿主提供 `agents` 与 `workingDirectory` 服务（0.4.0-rc.1 实测）；缺少时会在动 git 前报 `dispatch/missing-service`。会话目录切换失败会报 `dispatch/workdir-failed` 并尽力把刚建的空会话归档；旧派发记录续派时新会话归到仓库自身工作区。
 
 ## 开发
 
 ```bash
-npm test     # 117 项：纯函数、v1/v2/cli 三条读通道、回写计划与执行、git 流程、宿主路由、客户端渲染与角标
+npm test     # 131 项：纯函数、v1/v2/cli 三条读通道、回写计划与执行、git 流程、宿主路由、客户端渲染与角标
 ```
 
 改完代码后，已安装的 bundle 需要重启 DSH 才会加载新的 JS 代次。
@@ -134,9 +136,17 @@ npm test     # 117 项：纯函数、v1/v2/cli 三条读通道、回写计划与
 
 ## 更新记录
 
+### 0.4.0-rc.1.1
+
+- **适配 DSH 0.4.x**：版本号完整对齐 DSH（`0.4.0-rc.1.1`，末尾后缀为自身迭代），`engines.dsh` 对齐到 `>=0.4.0-rc.1 <0.5.0-0`（0.4.0-rc.1 实测）。工作区目录改从 `defaultEnvironmentId` 对应的环境读取（`workspaceRegistry.environments.mainDirectory`），保留旧 `Workspace.path` 回退；凭据状态改为 `await credentials.describe()`，DSH 0.4 的异步接口下不再把已保存密码误报为未配置。
+- **worktree 派发归还所选工作区**：会话先在所选工作区下创建，再用 `workingDirectory.set` 把工作目录切到 worktree；新 worktree 固定在 `<仓库>/.agents/worktrees/<分支>`，旧 `.dsh-worktrees` 检出仍会复用。切目录失败会回滚分支并归档刚建的空会话。
+- **开始任务工时契约**：开始弹窗补「总计消耗 / 预计剩余」，预填任务当前剩余工时；REST v2 与 CLI 统一在计划阶段拒绝两者同时为 0。
+- **列表排序**：看板 / 列表 / 矩阵支持按字段与方向排序，空值恒排最后，选择写进设置并保持。
+- **禅道详情链接**：任务 / 需求 / Bug 统一走 `/index.php?...` 真实详情路由，不再落首页。
+- 测试增至 131 项。
+
 ### 0.4.1
 
-- **「在禅道打开」与草稿链接改走真实详情路由**：禅道 22.7 不保证重写旧的 `task-view-69.html` 等静态路径（会落到首页）。任务 / 需求 / Bug 链接统一生成为 `/index.php?m=task&f=view&taskID=…`、`m=story&f=view&id=…`、`m=requirement|epic&f=view&id=…&storyType=…`、`m=bug&f=view&bugID=…`，点开就是对应业务详情页。
 - **修复「点了完成却没反应」**：禅道 REST v2 的业务失败仍返回 HTTP 200，只是响应体写成 `{"status":"fail","message":…}`。此前只看 `response.ok`，于是把拒绝当成成功——弹窗关闭、提示「已回写」，看板却还是原样。现在 `status` / `result` 为 `fail` 或 `failed` 一律抛 `zentao/api-failed`，弹窗保留并显示禅道原文（例如「总计消耗为0时不能完成任务，请填写本次消耗工时」）。
 - **字段级报错展开**：`message` 是 `{ currentConsumed: [ … ] }` 这种按字段嵌套的结构时，展开成一行可读文本，而不是 `[object Object]`。
 - **登录被拒不再误判**：框架的拒绝写作 `{"status":"failed","reason":…}`，现在同样识别，并归为 `zentao/auth-failed` 且带上服务端原因；不再误报「禅道没有返回登录 Token」，`auto` 通道也不会把它当成旧版而回落到 v1。

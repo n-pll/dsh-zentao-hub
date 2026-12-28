@@ -57,12 +57,14 @@ ZenTao API 2.0's 239 paths contain **no standalone "add comment" endpoint** — 
 
 ```sh
 dsh plugin --profile web add dsh-zentao-hub                     # from npm (recommended)
-dsh plugin --profile web add github:SivanCola/dsh-zentao-hub    # or straight from GitHub
+dsh plugin --profile web add github:n-pll/dsh-zentao-hub    # or straight from GitHub
 ```
 
 > **Package and repo name** are both `dsh-zentao-hub`. The name avoids `dsh-zentao`, which belongs to an unrelated plugin on npm.
+>
+> This repository is a fork of `SivanCola/dsh-zentao-hub`: `upstream` tracks the upstream repo, `origin` carries independent evolution, installed as a Git source.
 
-Restart `dsh web` afterwards; a 「禅道」 entry appears in the sidebar. On desktop, install from **Settings → Plugins**. Requires DSH 0.2.1+; tested on 0.3.x (0.3.0-rc.2). The `cli` channel additionally needs `npm i -g zentao-cli` (0.4.4+ recommended) and a prior `zentao auth login`.
+Restart `dsh web` afterwards; a 「禅道」 entry appears in the sidebar. On desktop, install from **Settings → Plugins**. Requires DSH 0.4.x (tested on 0.4.0-rc.1). The plugin version fully aligns with DSH (e.g. DSH `0.4.0-rc.1` → plugin `0.4.0-rc.1.1`, with `.1` as our own iteration suffix). The `cli` channel additionally needs `npm i -g zentao-cli` (0.4.4+ recommended) and a prior `zentao auth login`.
 
 ## First configuration
 
@@ -92,12 +94,12 @@ Open 「设置」 in the panel:
 - Write-back is a real, irreversible change: planning and execution are two separate calls, the plan is shown first, and the note is capped at 500 characters.
 - The `cli` channel has no binary download (v2 documents no attachment endpoint either), so without REST credentials the draft says the attachments were not carried — nothing is dropped silently.
 - Old `zentao-cli` builds (≤0.4.1) parse flags differently; the adapter reports `E2009` as "CLI too old" with an upgrade command instead of a confusing argument error.
-- A separate-worktree dispatch needs the host's `agents` and `workingDirectory` services (verified on 0.3.0-rc.2); when missing it fails with `dispatch/missing-service` before touching git. A failed move reports `dispatch/workdir-failed` and archives the newly created blank session on a best-effort basis; re-dispatching a legacy record joins the repository's own workspace.
+- A separate-worktree dispatch needs the host's `agents` and `workingDirectory` services (verified on 0.4.0-rc.1); when missing it fails with `dispatch/missing-service` before touching git. A failed move reports `dispatch/workdir-failed` and archives the newly created blank session on a best-effort basis; re-dispatching a legacy record joins the repository's own workspace.
 
 ## Development
 
 ```bash
-npm test     # 117 tests: pure helpers, the three read channels, write planning/execution, git flows, host routes, client rendering and the badge
+npm test     # 131 tests: pure helpers, the three read channels, write planning/execution, git flows, host routes, client rendering and the badge
 ```
 
 An installed bundle needs a DSH restart to load the new JS generation.
@@ -114,9 +116,17 @@ Releases use npm Trusted Publishing: add a GitHub Actions trusted publisher on n
 
 ## Changelog
 
+### 0.4.0-rc.1.1
+
+- **DSH 0.4.x compatibility**: the version fully aligns with DSH (`0.4.0-rc.1.1`, with the trailing suffix as our own iteration), and `engines.dsh` matches `>=0.4.0-rc.1 <0.5.0-0` (tested on 0.4.0-rc.1). Workspace directories now resolve through the `defaultEnvironmentId` environment (`workspaceRegistry.environments.mainDirectory`), keeping the legacy `Workspace.path` fallback; credential status now awaits `credentials.describe()`, so DSH 0.4's async API no longer reports saved passwords as missing.
+- **Worktree dispatch stays in the selected workspace**: the session is created under the selected workspace and its working directory is moved to the worktree through `workingDirectory.set`; new worktrees live under `<repo>/.agents/worktrees/<branch>` and legacy `.dsh-worktrees` checkouts are still reused. A failed move rolls back the branch and archives the new blank session.
+- **Start-task hours contract**: the start dialog exposes consumed and left hours, prefills the task's current hours left, and both REST v2 and CLI reject zero/zero at plan time.
+- **List sorting**: board / list / matrix sort by field and direction with missing values last; the choice persists in settings.
+- **ZenTao detail links**: task / requirement / bug links use the real `/index.php?...` detail routes instead of landing on the home page.
+- Tests grew to 131.
+
 ### 0.4.1
 
-- **Open-in-ZenTao and draft links use the real detail routes**: ZenTao 22.7 does not guarantee rewriting old static paths such as `task-view-69.html` (they can land on the home page). Task / requirement / bug links now use `/index.php?m=task&f=view&taskID=…`, `m=story&f=view&id=…`, `m=requirement|epic&f=view&id=…&storyType=…`, and `m=bug&f=view&bugID=…`, opening the actual work-item detail page.
 - **Fixed: 「完成」 appeared to do nothing**. ZenTao's REST v2 answers a business failure with HTTP 200 and a body of `{"status":"fail","message":…}`. The client only checked `response.ok`, so a refusal was treated as success: the dialog closed, the toast said it had been written back, and the board did not change. `status` / `result` of `fail` or `failed` now raises `zentao/api-failed`, and the dialog stays open with ZenTao's own wording (e.g. 「总计消耗为0时不能完成任务，请填写本次消耗工时」).
 - **Field-level errors are flattened**: when `message` is nested per field (`{ currentConsumed: [ … ] }`) the text is joined into one readable line instead of `[object Object]`.
 - **A rejected login is no longer misread**: the framework refuses with `{"status":"failed","reason":…}`, which is now recognised as `zentao/auth-failed` carrying the server's reason — no more 「禅道没有返回登录 Token」, and `auto` no longer mistakes it for an older build and falls back to v1.

@@ -71,42 +71,64 @@ function trackerFetch(url) {
 }
 
 function setupHost({ secrets = {}, items = [], workspace } = {}) {
-  const workspaces = new Map(workspace ? [[workspace.id, workspace]] : [])
+  const workspaces = new Map()
+  const environments = new Map()
   const routes = new Map()
   const created = []
   const moves = []
   const behavior = { listError: false, attachError: false }
-  if (workspace && typeof workspace.attachSession !== 'function') {
-    workspace.attachSession = async function (id) {
-      if (behavior.attachError) throw new Error('test attach failure')
-      if (!this.sessionIds.includes(id)) this.sessionIds.push(id)
-    }
+  let environmentSeq = 0
+  const directoryOf = (entry) => {
+    if (!entry.defaultEnvironmentId) return entry.path ?? ''
+    const environment = environments.get(entry.defaultEnvironmentId)
+    if (!environment) throw new Error('unknown environment: ' + entry.defaultEnvironmentId)
+    return environment.resources[0].path
   }
+  const addWorkspace = ({ id, title = '', path = '', sessionIds = [], attachSession } = {}) => {
+    const workspaceId = id ?? 'workspace-' + (workspaces.size + 1)
+    const environmentId = 'environment-' + (++environmentSeq)
+    environments.set(environmentId, {
+      id: environmentId,
+      resources: [{ kind: 'dir', path }],
+      createdAt: '',
+      updatedAt: '',
+    })
+    const entry = {
+      id: workspaceId,
+      title,
+      defaultEnvironmentId: environmentId,
+      sessionIds: sessionIds ?? [],
+      async attachSession(sessionId) {
+        if (behavior.attachError) throw new Error('test attach failure')
+        if (!this.sessionIds.includes(sessionId)) this.sessionIds.push(sessionId)
+      },
+    }
+    if (typeof attachSession === 'function') entry.attachSession = attachSession
+    workspaces.set(workspaceId, entry)
+    return entry
+  }
+  if (workspace) addWorkspace(workspace)
   const services = {
     connection: { fetch: { register(route) { routes.set(route.path, route.fetch) } } },
     workspaceRegistry: {
+      environments: {
+        mainDirectory(id) {
+          const environment = environments.get(id)
+          if (!environment) throw new Error('unknown environment: ' + id)
+          return environment.resources[0].path
+        },
+      },
       list: () => [...workspaces.values()],
       get: (id) => workspaces.get(id),
-      resolveByPath: (target) => [...workspaces.values()].find((item) => item.path === target),
+      resolveByPath: (target) => [...workspaces.values()].find((item) => directoryOf(item) === target),
       create(target, title) {
-        const entry = {
-          id: 'workspace-' + (workspaces.size + 1),
-          title,
-          path: target,
-          sessionIds: [],
-          async attachSession(id) {
-            if (behavior.attachError) throw new Error('test attach failure')
-            this.sessionIds.push(id)
-          },
-        }
-        workspaces.set(entry.id, entry)
-        return entry
+        return addWorkspace({ title, path: target })
       },
     },
     credentials: {
-      resolve: (ref) => secrets[ref] ? { value: secrets[ref] } : undefined,
-      set: (ref, value) => { secrets[ref] = value },
-      describe: (ref) => ({ configured: Boolean(secrets[ref]) }),
+      resolve: async (ref) => secrets[ref] ? { value: secrets[ref] } : undefined,
+      set: async (ref, value) => { secrets[ref] = value },
+      describe: async (ref) => ({ configured: Boolean(secrets[ref]) }),
     },
     sessionController: {
       async list() {
@@ -115,7 +137,11 @@ function setupHost({ secrets = {}, items = [], workspace } = {}) {
       },
       async create({ workspaceId }) {
         const id = 'new-' + (created.length + 1)
-        items.push({ sessionId: id, blank: true, cwd: workspaces.get(workspaceId).path })
+        items.push({
+          sessionId: id,
+          blank: true,
+          cwd: services.workspaceRegistry.environments.mainDirectory(workspaces.get(workspaceId).defaultEnvironmentId),
+        })
         created.push(id)
         return { sessionId: id }
       },
@@ -175,7 +201,7 @@ test('the host registers its routes under /api/zentao and reports state', async 
   assert.equal(state.credentials.zentao.password, true)
   assert.equal(state.credentialPresence.password, true)
   assert.equal(state.dataDir, store.DATA_DIR)
-  assert.match(state.version, /^\d+\.\d+\.\d+$/)
+  assert.match(state.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/)
   // The toolbar's sort preference is a normal host setting, so reopening the
   // panel or reloading the page reads back the same ordering.
   const sorted = await host.value('settings', { sortKey: 'due', sortDir: 'asc' })
@@ -187,6 +213,17 @@ test('the host registers its routes under /api/zentao and reports state', async 
   const invalid = await host.value('settings', { sortKey: 'bogus', sortDir: 'sideways' })
   assert.equal(invalid.settings.sortKey, 'modified')
   assert.equal(invalid.settings.sortDir, 'desc')
+})
+
+test('workspaces report their DSH 0.4 default-environment directory', async () => {
+  const host = setupHost({
+    secrets: { ZENTAO_PASSWORD: 'pw' },
+    workspace: { id: 'w-env', title: '项目仓库', path: '/repo/main', sessionIds: ['s1'] },
+  })
+  const state = await host.value('state')
+  assert.deepEqual(state.workspaces, [
+    { id: 'w-env', title: '项目仓库', path: '/repo/main', sessionIds: ['s1'] },
+  ])
 })
 
 test('settings refuse to keep a login for a different site, version or account', async () => {
@@ -371,15 +408,7 @@ test('new conversation reuses the original worktree, retries its draft, and keep
   const host = setupHost({
     secrets: { ZENTAO_PASSWORD: 'pw' },
     items: [{ sessionId: 'original', blank: false }],
-    workspace: {
-      id: 'w1',
-      path: repo,
-      sessionIds: ['original'],
-      async attachSession(id) {
-        if (host.behavior.attachError) throw new Error('test attach failure')
-        this.sessionIds.push(id)
-      },
-    },
+    workspace: { id: 'w1', path: repo, sessionIds: ['original'] },
   })
   const request = { storyId: STORY_ID, story: STORY, conversation: 'new', requestId: 'one-new-intent' }
   const before = await gitExec(repo, ['worktree', 'list', '--porcelain'])
