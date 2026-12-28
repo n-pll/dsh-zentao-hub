@@ -1193,6 +1193,17 @@ test('the start write dialog collects consumed and left hours with the ZenTao ru
   assert.ok(values.includes('0') && values.includes('4'), 'both hour inputs bind to the write input')
 })
 
+test('starting a task prefills 2 hours left when the task has none', async () => {
+  let captured
+  globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }
+  await import('../lib/client.js')
+  const { startLeftHours } = (captured ?? globalThis.__taskHubBundle).factory(() => fakeReact()).__test
+  assert.equal(startLeftHours({ left: 0 }), '2', 'zero left would make ZenTao finish the task')
+  assert.equal(startLeftHours({}), '2', 'missing left also falls back to the default')
+  assert.equal(startLeftHours({ left: '0.00' }), '2', 'normalized zero strings fall back too')
+  assert.equal(startLeftHours({ left: 4 }), '4', 'an existing positive remainder is kept')
+})
+
 test('containers are only offered when the list came from enumeration', async () => {
   let captured
   globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }
