@@ -439,6 +439,46 @@ test('finish, activate, assign and confirm each build their own payload', () => 
   )
 })
 
+test('transition writes keep the current owner when the assignee field is left empty', () => {
+  const settings = { zentao: { transport: 'v2' } }
+  const task = { id: 'task-31', kind: 'task', owner: 'spring' }
+  const bug = { id: 'bug-9', kind: 'bug', owner: 'spring' }
+  const cases = [
+    [task, 'start', { realStarted: '2026-11-17 10:00:00', left: 4 }],
+    [task, 'finish', { currentConsumed: '2', realStarted: '2026-11-11 09:00:00', finishedDate: '2026-11-17 18:00:00' }],
+    [task, 'activate', { left: '3' }],
+    [bug, 'resolve', { resolution: 'fixed' }],
+    [bug, 'confirm', { type: 'codeerror' }],
+  ]
+  for (const [item, action, input] of cases) {
+    const plan = planWrite({ settings, item, action, input })
+    assert.equal(plan.request.body.assignedTo, 'spring', `${action} must not clear the owner when the field is empty`)
+  }
+  const explicit = planWrite({ settings, item: task, action: 'start', input: { left: 4, assignedTo: 'anna' } })
+  assert.equal(explicit.request.body.assignedTo, 'anna', 'an explicit assignee still overrides the current owner')
+  assert.throws(
+    () => planWrite({ settings, item: task, action: 'assign', input: {} }),
+    /请选择要指派给的人/,
+  )
+})
+
+test('CLI transition flags keep the current owner when the assignee field is left empty', () => {
+  const task = { id: 'task-31', kind: 'task', owner: 'spring' }
+  const bug = { id: 'bug-9', kind: 'bug', owner: 'spring' }
+  const cases = [
+    [task, 'start', { realStarted: '2026-11-17 10:00:00', left: 4 }],
+    [task, 'finish', { currentConsumed: '2', realStarted: '2026-11-11 09:00:00', finishedDate: '2026-11-17 18:00:00' }],
+    [task, 'activate', { left: '3' }],
+    [bug, 'confirm', { type: 'codeerror' }],
+  ]
+  for (const [item, action, input] of cases) {
+    const { args } = writeArgs({ action, item, input })
+    assert.ok(args.includes('--assigned-to=spring'), `${action} must pass the current owner explicitly`)
+  }
+  const explicit = writeArgs({ action: 'start', item: task, input: { left: 4, assignedTo: 'anna' } })
+  assert.ok(explicit.args.includes('--assigned-to=anna'))
+})
+
 test('the CLI channel mirrors the new actions with its own flags', () => {
   const task = { id: 'task-31', kind: 'task' }
   const finish = writeArgs({
