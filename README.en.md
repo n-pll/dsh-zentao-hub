@@ -99,7 +99,7 @@ Open 「设置」 in the panel:
 ## Development
 
 ```bash
-npm test     # 132 tests: pure helpers, the three read channels, write planning/execution, git flows, host routes, client rendering and the badge
+npm test     # 134 tests: pure helpers, the three read channels, write planning/execution, git flows, host routes, client rendering and the badge
 ```
 
 An installed bundle needs a DSH restart to load the new JS generation.
@@ -115,6 +115,11 @@ Releases use npm Trusted Publishing: add a GitHub Actions trusted publisher on n
 - The plugin does not plan the work; the dispatched agent does.
 
 ## Changelog
+
+### 0.4.0-rc.1.3
+
+- **Write-backs no longer clear the assignee**: leaving 「指派给」 empty in the dialog means “keep the current owner”, but v2 REST and CLI transition requests omitted `assignedTo`, which ZenTao persisted as an empty string when starting a task — removing it from `/my/*` (待处理). Every transition that accepts an assignee (start / finish / activate / resolve / confirm) now sends the current owner explicitly; an explicitly picked assignee still wins.
+- Tests grew to 134.
 
 ### 0.4.0-rc.1.2
 
