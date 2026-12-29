@@ -439,41 +439,41 @@ test('finish, activate, assign and confirm each build their own payload', () => 
   )
 })
 
-test('transition writes keep the current owner when the assignee field is left empty', () => {
+test('empty assignee keeps the owner on start/activate/confirm and returns finish/resolve to the creator', () => {
   const settings = { zentao: { transport: 'v2' } }
-  const task = { id: 'task-31', kind: 'task', owner: 'spring' }
-  const bug = { id: 'bug-9', kind: 'bug', owner: 'spring' }
+  const task = { id: 'task-31', kind: 'task', owner: 'spring', creator: 'opener' }
+  const bug = { id: 'bug-9', kind: 'bug', owner: 'spring', creator: 'opener' }
   const cases = [
-    [task, 'start', { realStarted: '2026-11-17 10:00:00', left: 4 }],
-    [task, 'finish', { currentConsumed: '2', realStarted: '2026-11-11 09:00:00', finishedDate: '2026-11-17 18:00:00' }],
-    [task, 'activate', { left: '3' }],
-    [bug, 'resolve', { resolution: 'fixed' }],
-    [bug, 'confirm', { type: 'codeerror' }],
+    [task, 'start', { realStarted: '2026-11-17 10:00:00', left: 4 }, 'spring'],
+    [task, 'finish', { currentConsumed: '2', realStarted: '2026-11-11 09:00:00', finishedDate: '2026-11-17 18:00:00' }, 'opener'],
+    [task, 'activate', { left: '3' }, 'spring'],
+    [bug, 'resolve', { resolution: 'fixed' }, 'opener'],
+    [bug, 'confirm', { type: 'codeerror' }, 'spring'],
   ]
-  for (const [item, action, input] of cases) {
+  for (const [item, action, input, expected] of cases) {
     const plan = planWrite({ settings, item, action, input })
-    assert.equal(plan.request.body.assignedTo, 'spring', `${action} must not clear the owner when the field is empty`)
+    assert.equal(plan.request.body.assignedTo, expected, `${action} empty assignee resolves to ${expected}`)
   }
-  const explicit = planWrite({ settings, item: task, action: 'start', input: { left: 4, assignedTo: 'anna' } })
-  assert.equal(explicit.request.body.assignedTo, 'anna', 'an explicit assignee still overrides the current owner')
+  const explicit = planWrite({ settings, item: task, action: 'finish', input: { currentConsumed: '2', realStarted: '2026-11-11 09:00:00', finishedDate: '2026-11-17 18:00:00', assignedTo: 'anna' } })
+  assert.equal(explicit.request.body.assignedTo, 'anna', 'an explicit assignee still wins')
   assert.throws(
     () => planWrite({ settings, item: task, action: 'assign', input: {} }),
     /请选择要指派给的人/,
   )
 })
 
-test('CLI transition flags keep the current owner when the assignee field is left empty', () => {
-  const task = { id: 'task-31', kind: 'task', owner: 'spring' }
-  const bug = { id: 'bug-9', kind: 'bug', owner: 'spring' }
+test('CLI transition flags match the assignee rules', () => {
+  const task = { id: 'task-31', kind: 'task', owner: 'spring', creator: 'opener' }
+  const bug = { id: 'bug-9', kind: 'bug', owner: 'spring', creator: 'opener' }
   const cases = [
-    [task, 'start', { realStarted: '2026-11-17 10:00:00', left: 4 }],
-    [task, 'finish', { currentConsumed: '2', realStarted: '2026-11-11 09:00:00', finishedDate: '2026-11-17 18:00:00' }],
-    [task, 'activate', { left: '3' }],
-    [bug, 'confirm', { type: 'codeerror' }],
+    [task, 'start', { realStarted: '2026-11-17 10:00:00', left: 4 }, 'spring'],
+    [task, 'finish', { currentConsumed: '2', realStarted: '2026-11-11 09:00:00', finishedDate: '2026-11-17 18:00:00' }, 'opener'],
+    [task, 'activate', { left: '3' }, 'spring'],
+    [bug, 'confirm', { type: 'codeerror' }, 'spring'],
   ]
-  for (const [item, action, input] of cases) {
+  for (const [item, action, input, expected] of cases) {
     const { args } = writeArgs({ action, item, input })
-    assert.ok(args.includes('--assigned-to=spring'), `${action} must pass the current owner explicitly`)
+    assert.ok(args.includes(`--assigned-to=${expected}`), `${action} passes --assigned-to=${expected}`)
   }
   const explicit = writeArgs({ action: 'start', item: task, input: { left: 4, assignedTo: 'anna' } })
   assert.ok(explicit.args.includes('--assigned-to=anna'))
