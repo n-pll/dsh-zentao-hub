@@ -116,6 +116,10 @@ Releases use npm Trusted Publishing: add a GitHub Actions trusted publisher on n
 
 ## Changelog
 
+### 0.4.0-rc.1.4
+
+- **Finish / resolve go back to the creator**: `0.4.0-rc.1.3` sent the current owner for every empty assignee, overriding ZenTao's rule that finishing or resolving returns the item to its creator (`openedBy`) — so completed tasks stayed in the previous assignee's 待处理. Empty now keeps the owner only for start / activate / confirm; finish / resolve explicitly assign to the creator and prefill the creator in the dialog.
+
 ### 0.4.0-rc.1.3
 
 - **Write-backs no longer clear the assignee**: leaving 「指派给」 empty in the dialog means “keep the current owner”, but v2 REST and CLI transition requests omitted `assignedTo`, which ZenTao persisted as an empty string when starting a task — removing it from `/my/*` (待处理). Every transition that accepts an assignee (start / finish / activate / resolve / confirm) now sends the current owner explicitly; an explicitly picked assignee still wins.
