@@ -1204,6 +1204,17 @@ test('starting a task prefills 2 hours left when the task has none', async () =>
   assert.equal(startLeftHours({ left: 4 }), '4', 'an existing positive remainder is kept')
 })
 
+test('the dispatch branch name defaults to the work item number', async () => {
+  let captured
+  globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }
+  await import('../lib/client.js')
+  const { defaultBranchName } = (captured ?? globalThis.__taskHubBundle).factory(() => fakeReact()).__test
+  assert.equal(defaultBranchName({ id: 'task-70', remoteId: '70', shortId: '#70' }), '70')
+  assert.equal(defaultBranchName({ id: 'story-51', shortId: '#51' }), '51')
+  assert.equal(defaultBranchName({ id: 'bug-9' }), '9')
+  assert.equal(defaultBranchName({}), '')
+})
+
 test('containers are only offered when the list came from enumeration', async () => {
   let captured
   globalThis.window = { __ModuleLoader__: { load: (bundle) => { captured = bundle } } }
